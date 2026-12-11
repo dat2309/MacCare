@@ -34,6 +34,7 @@ public struct DirectoryUsage: Identifiable, Sendable {
 
 public struct Summary: Sendable {
     public let mode: ScanMode
+    fileprivate var contentByteLimit: Int64 = 1_073_741_824
     public internal(set) var directories: [DirectoryUsage] = []
     public internal(set) var findings: [Finding] = []
     public internal(set) var visited = 0
@@ -42,6 +43,7 @@ public struct Summary: Sendable {
     public internal(set) var logical: Int64 = 0
     public internal(set) var allocated: Int64 = 0
     public internal(set) var missingAllocated = 0
+    public internal(set) var resultLimitReached = false
     public internal(set) var bytesRead: Int64 = 0
     public internal(set) var issues: [String] = []
     public internal(set) var partial = false
@@ -67,18 +69,20 @@ enum Policy {
     }
 
     static func assess(_ entry: Entry, reason: String, mode: ScanMode, group: Int? = nil) -> Finding {
-        let ext = (entry.path as NSString).pathExtension.lowercased()
-        let insideSystem = ["/System", "/Library", "/usr", "/bin", "/sbin", "/private/var/db"]
-            .contains { entry.path == $0 || entry.path.hasPrefix($0 + "/") }
-        let protected = insideSystem || entry.links != 1 ||
-            ["sqlite", "sqlite3", "db", "db-wal", "sqlite-wal"].contains(ext)
-        return Finding(entry: entry, classification: protected ? .protected : .review,
+        let protected = Protection.containsProtectedData(entry)
+        let classification: Classification = protected ? .protected : (mode == .artifacts ? .unknown : .review)
+        return Finding(entry: entry, classification: classification,
                        reason: protected ? "Protected location, database, or link count. \(reason)" : reason,
                        scanner: mode, group: group)
     }
 }
 
 public enum ScanEngine {
+    private struct MountedFileID: Hashable {
+        let mount: MountID
+        let file: FileID
+    }
+
     /// Run off the main actor. A caller owns one task and cancels it to stop the scan.
     public static func scan(root: URL, mode: ScanMode, maxEntries: Int = 500_000,
                             progress: (Int) -> Void = { _ in }) -> Summary {
@@ -87,19 +91,26 @@ public enum ScanEngine {
 
     public static func scan(roots: [URL], mode: ScanMode, maxEntries: Int = 500_000,
                             progress: (Int) -> Void = { _ in }) -> Summary {
+        scan(roots: roots, mode: mode, maxEntries: maxEntries, progress: progress,
+             onCheckpoint: { _ in })
+    }
+
+    static func scan(roots: [URL], mode: ScanMode, maxEntries: Int = 500_000,
+                     contentByteLimit: Int64 = 1_073_741_824, progress: (Int) -> Void = { _ in },
+                     onCheckpoint: @escaping (ScanCheckpoint) -> Void) -> Summary {
         let maxEntries = min(500_000, max(1, maxEntries))
         let maxResults = 500
         let maxCandidates = 4_000
-        var summary = Summary(mode: mode)
+        var summary = Summary(mode: mode, contentByteLimit: max(0, contentByteLimit))
         var directories: [String: DirectoryUsage] = [:]
-        var linked = Set<FileID>()
+        var linked = Set<MountedFileID>()
         var candidates: [Entry] = []
         var candidateBytes = 0
         var omitted = false
         var scopes: [(url: URL, filesystem: Filesystem)] = []
         func issue(_ path: String, _ reason: String, _ error: Bool) {
             if error { summary.errors += 1; summary.partial = true } else { summary.skipped += 1 }
-            if summary.issues.count < 16 { summary.issues.append("\(path): \(reason)") }
+            if summary.issues.count < 16 { summary.issues.append(path.isEmpty ? reason : "\(path): \(reason)") }
         }
 
         var lostScope = false
@@ -110,7 +121,7 @@ public enum ScanEngine {
             if roots.count > 8 { issue("", "Only the first eight selected roots were scanned", true) }
             var bound: [(url: URL, filesystem: Filesystem)] = []
             for root in roots.prefix(8) {
-                do { bound.append((root, try Filesystem(root: root))) }
+                do { bound.append((root, try Filesystem(root: root, onCheckpoint: onCheckpoint))) }
                 catch { issue(root.path, error.localizedDescription, true) }
             }
             for item in bound.sorted(by: { $0.filesystem.scopeDepth < $1.filesystem.scopeDepth }) {
@@ -121,7 +132,7 @@ public enum ScanEngine {
             for (root, filesystem) in scopes {
                 do {
                     try filesystem.walk { entry in
-                        if entry.links == 1 || linked.insert(entry.id).inserted {
+                        if entry.links == 1 || linked.insert(MountedFileID(mount: entry.mount, file: entry.id)).inserted {
                             guard linked.count <= 20_000 else { throw FilesystemError.limit }
                             summary.logical = saturatingAdd(summary.logical, entry.logical)
                             if let bytes = entry.allocated {
@@ -157,10 +168,13 @@ public enum ScanEngine {
                             if summary.findings.count < maxResults {
                                 summary.findings.append(value)
                                 if summary.findings.count == maxResults { summary.findings.sort(by: larger) }
-                            } else if let last = summary.findings.last, larger(value, last) {
-                                summary.findings.removeLast()
-                                let index = summary.findings.firstIndex { larger(value, $0) } ?? summary.findings.endIndex
-                                summary.findings.insert(value, at: index)
+                            } else {
+                                summary.resultLimitReached = true
+                                if let last = summary.findings.last, larger(value, last) {
+                                    summary.findings.removeLast()
+                                    let index = summary.findings.firstIndex { larger(value, $0) } ?? summary.findings.endIndex
+                                    summary.findings.insert(value, at: index)
+                                }
                             }
                         case .space:
                             break
@@ -168,8 +182,13 @@ public enum ScanEngine {
                             guard Policy.assess(entry, reason: "", mode: mode).classification != .protected,
                                   entry.links == 1, entry.logical > 0 else { return }
                             let ext = (entry.path as NSString).pathExtension.lowercased()
-                            guard mode == .duplicates || (entry.logical <= 32 * 1_024 * 1_024 &&
-                                ["jpeg", "jpg", "png", "heic", "tif", "tiff"].contains(ext)) else { return }
+                            if mode == .images {
+                                guard ["jpeg", "jpg", "png", "heic", "tif", "tiff"].contains(ext) else { return }
+                                guard entry.logical <= 32 * 1_024 * 1_024 else {
+                                    issue(entry.path, "Encoded image exceeds the 32 MiB limit", true)
+                                    return
+                                }
+                            }
                             let cost = entry.path.utf8.count * 2 + entry.components.count * 48 + 512
                             if candidates.count < (mode == .images ? 300 : maxCandidates),
                                candidateBytes + cost <= 8 * 1_024 * 1_024 {
@@ -214,14 +233,15 @@ public enum ScanEngine {
             lostScope = error as? FilesystemError == .scopeChanged
         }
         for scope in scopes {
-            do { try scope.filesystem.validateRoot() }
+            do { try scope.filesystem.validateTraversal() }
             catch {
-                issue(scope.url.path, "Root binding lost", true)
+                issue(scope.url.path, "Directory scope could not be revalidated: \(error.localizedDescription)", true)
                 lostScope = true
             }
         }
         if lostScope {
             summary.findings = []
+            summary.resultLimitReached = false
             directories = [:]
             summary.logical = 0
             summary.allocated = 0
@@ -248,7 +268,9 @@ public enum ScanEngine {
     }
 
     static func record(_ error: Error, entry: Entry, summary: inout Summary) throws {
-        if error is CancellationError || error as? FilesystemError == .limit { throw error }
+        if error is CancellationError { throw error }
+        if let filesystemError = error as? FilesystemError,
+           filesystemError == .limit || filesystemError == .scopeChanged { throw error }
         summary.errors += 1
         summary.partial = true
         if summary.issues.count < 16 {
@@ -258,14 +280,18 @@ public enum ScanEngine {
 
     private static func appendGroup(_ entries: [Entry], mode: ScanMode, reason: String,
                                     number: Int, summary: inout Summary) throws {
-        guard summary.findings.count + entries.count <= 500 else { throw FilesystemError.limit }
+        try Task.checkCancellation()
+        guard summary.findings.count + entries.count <= 500 else {
+            summary.resultLimitReached = true
+            throw FilesystemError.limit
+        }
         summary.findings += entries.map { Policy.assess($0, reason: reason, mode: mode, group: number) }
     }
 
-    private static func readChunk(_ handle: FileHandle, count: Int, summary: inout Summary) throws -> Data {
-        try Task.checkCancellation()
-        guard Int64(count) <= 1_073_741_824 - summary.bytesRead else { throw FilesystemError.limit }
-        let data = try handle.read(upToCount: count) ?? Data()
+    private static func readChunk(_ handle: FileHandle, count: Int, fs: Filesystem, summary: inout Summary) throws -> Data {
+        try fs.checkpoint(.contentRead)
+        guard Int64(count) <= summary.contentByteLimit - summary.bytesRead else { throw FilesystemError.limit }
+        let data = try autoreleasepool { try handle.read(upToCount: count) ?? Data() }
         summary.bytesRead += Int64(data.count)
         return data
     }
@@ -275,12 +301,12 @@ public enum ScanEngine {
         try fs.withVerifiedRead(entry) { handle in
             var hash = SHA256()
             if partial, entry.logical > 131_072 {
-                hash.update(data: try readChunk(handle, count: 65_536, summary: &summary))
+                hash.update(data: try readChunk(handle, count: 65_536, fs: fs, summary: &summary))
                 try handle.seek(toOffset: UInt64(entry.logical - 65_536))
-                hash.update(data: try readChunk(handle, count: 65_536, summary: &summary))
+                hash.update(data: try readChunk(handle, count: 65_536, fs: fs, summary: &summary))
             } else {
                 while true {
-                    let chunk = try readChunk(handle, count: 262_144, summary: &summary)
+                    let chunk = try readChunk(handle, count: 262_144, fs: fs, summary: &summary)
                     if chunk.isEmpty { break }
                     hash.update(data: chunk)
                 }
@@ -293,8 +319,8 @@ public enum ScanEngine {
         try fs.withVerifiedRead(a) { lhs in
             try fs.withVerifiedRead(b) { rhs in
                 while true {
-                    let first = try readChunk(lhs, count: 262_144, summary: &summary)
-                    let second = try readChunk(rhs, count: 262_144, summary: &summary)
+                    let first = try readChunk(lhs, count: 262_144, fs: fs, summary: &summary)
+                    let second = try readChunk(rhs, count: 262_144, fs: fs, summary: &summary)
                     if first != second { return false }
                     if first.isEmpty { return true }
                 }
@@ -356,6 +382,12 @@ public enum ScanEngine {
         }
     }
 
+    private enum ImageScanError: Error, LocalizedError {
+        case pixelLimit
+
+        var errorDescription: String? { "Image exceeds the 40 megapixel limit" }
+    }
+
     private struct ImageSignature {
         let entry: Entry
         let hash: UInt64
@@ -368,48 +400,56 @@ public enum ScanEngine {
         var signatures: [ImageSignature] = []
         for entry in entries {
             do {
-                let result = try fs.withVerifiedRead(entry) { handle -> ImageSignature? in
-                    var bytes = Data()
-                    while true {
-                        let chunk = try readChunk(handle, count: 262_144, summary: &summary)
-                        if chunk.isEmpty { break }
-                        guard bytes.count + chunk.count <= 32 * 1_024 * 1_024 else { throw FilesystemError.limit }
-                        bytes.append(chunk)
-                    }
-                    let options = [kCGImageSourceShouldCache: false] as CFDictionary
-                    guard let source = CGImageSourceCreateWithData(bytes as CFData, options),
-                          let type = CGImageSourceGetType(source) as String?,
-                          ["public.jpeg", "public.png", "public.heic", "public.tiff"].contains(type),
-                          CGImageSourceGetCount(source) == 1,
-                          let props = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
-                          let width = props[kCGImagePropertyPixelWidth] as? Int,
-                          let height = props[kCGImagePropertyPixelHeight] as? Int,
-                          width > 0, height > 0, width <= 40_000_000 / height else { return nil }
-                    let thumbnailOptions = [
-                        kCGImageSourceCreateThumbnailFromImageAlways: true,
-                        kCGImageSourceCreateThumbnailWithTransform: true,
-                        kCGImageSourceThumbnailMaxPixelSize: 256
-                    ] as CFDictionary
-                    guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions),
-                          let context = CGContext(data: nil, width: 9, height: 8, bitsPerComponent: 8,
-                                                  bytesPerRow: 9, space: CGColorSpaceCreateDeviceGray(),
-                                                  bitmapInfo: CGImageAlphaInfo.none.rawValue),
-                          let data = context.data else { return nil }
-                    context.draw(thumbnail, in: CGRect(x: 0, y: 0, width: 9, height: 8))
-                    let pixels = data.bindMemory(to: UInt8.self, capacity: 72)
-                    var hash: UInt64 = 0
-                    for row in 0..<8 {
-                        for column in 0..<8 {
-                            hash <<= 1
-                            if pixels[row * 9 + column] > pixels[row * 9 + column + 1] { hash |= 1 }
+                let result = try autoreleasepool {
+                    try fs.withVerifiedRead(entry) { handle -> ImageSignature? in
+                        var bytes = Data()
+                        while true {
+                            let chunk = try readChunk(handle, count: 262_144, fs: fs, summary: &summary)
+                            if chunk.isEmpty { break }
+                            guard bytes.count + chunk.count <= 32 * 1_024 * 1_024 else { throw FilesystemError.limit }
+                            bytes.append(chunk)
                         }
+                        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+                        guard let source = CGImageSourceCreateWithData(bytes as CFData, options),
+                              let type = CGImageSourceGetType(source) as String?,
+                              ["public.jpeg", "public.png", "public.heic", "public.tiff"].contains(type),
+                              CGImageSourceGetCount(source) == 1,
+                              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
+                              let width = props[kCGImagePropertyPixelWidth] as? Int,
+                              let height = props[kCGImagePropertyPixelHeight] as? Int,
+                              width > 0, height > 0 else { return nil }
+                        guard width <= 40_000_000 / height else {
+                            throw ImageScanError.pixelLimit
+                        }
+                        let thumbnailOptions = [
+                            kCGImageSourceCreateThumbnailFromImageAlways: true,
+                            kCGImageSourceCreateThumbnailWithTransform: true,
+                            kCGImageSourceThumbnailMaxPixelSize: 256
+                        ] as CFDictionary
+                        try fs.checkpoint(.beforeImageDecode)
+                        let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions)
+                        try fs.checkpoint(.afterImageDecode)
+                        guard let thumbnail = decoded,
+                              let context = CGContext(data: nil, width: 9, height: 8, bitsPerComponent: 8,
+                                                      bytesPerRow: 9, space: CGColorSpaceCreateDeviceGray(),
+                                                      bitmapInfo: CGImageAlphaInfo.none.rawValue),
+                              let data = context.data else { return nil }
+                        context.draw(thumbnail, in: CGRect(x: 0, y: 0, width: 9, height: 8))
+                        let pixels = data.bindMemory(to: UInt8.self, capacity: 72)
+                        var hash: UInt64 = 0
+                        for row in 0..<8 {
+                            for column in 0..<8 {
+                                hash <<= 1
+                                if pixels[row * 9 + column] > pixels[row * 9 + column + 1] { hash |= 1 }
+                            }
+                        }
+                        let values = UnsafeBufferPointer(start: pixels, count: 72)
+                        let mean = values.reduce(0) { $0 + Int($1) } / values.count
+                        let contrast = values.reduce(0) { $0 + abs(Int($1) - mean) } / values.count
+                        return ImageSignature(entry: entry, hash: hash,
+                                              ratio: Double(thumbnail.width) / Double(thumbnail.height),
+                                              mean: mean, contrast: contrast)
                     }
-                    let values = UnsafeBufferPointer(start: pixels, count: 72)
-                    let mean = values.reduce(0) { $0 + Int($1) } / values.count
-                    let contrast = values.reduce(0) { $0 + abs(Int($1) - mean) } / values.count
-                    return ImageSignature(entry: entry, hash: hash,
-                                          ratio: Double(thumbnail.width) / Double(thumbnail.height),
-                                          mean: mean, contrast: contrast)
                 }
                 if let result { signatures.append(result) } else { summary.skipped += 1 }
             } catch { try record(error, entry: entry, summary: &summary) }

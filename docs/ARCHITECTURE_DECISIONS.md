@@ -264,3 +264,9 @@ Các trạng thái dưới đây phản ánh kết luận review và cổng ki�
 - **Implementation Consequences:** Luồng riêng, không tái dùng move transaction.
 - **Validation Required:** API public, scope và report OS.
 - **Status:** Blocked
+
+## Evidence update · post-push hardening
+
+- ADR-001/002/003 remain **Needs Validation**. APFS fixtures exercise nested directory escape, closed-branch revalidation, root substitution and cancellation, but do not prove live mount epochs, arbitrary races, or external filesystem semantics.
+- ADR-005/006/013/015 remain **Proposed**. Current implementation carries mount identity in hard-link accounting, caps directory evidence and reports resource exhaustion. SQLite spill and the full scan contract remain pending.
+- ADR-008/009/016 remain **Blocked**. The hardening retains the read-only baseline. [Validation Results](VALIDATION_RESULTS.md).

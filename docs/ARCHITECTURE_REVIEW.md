@@ -95,3 +95,9 @@ Các điểm dưới đây là đề xuất làm rõ, chờ duyệt ADR tương 
 - Scan Engine giữ terminal và generation; Storage quy định tuổi đời kết quả. Giữ terminal trong phiên sống, phục hồi lịch sử đã persist khi có. Phiên chỉ giữ trong RAM có thể mất sau restart.
 - Scan Engine chọn canonical row để hiển thị; accounting phân giải theo physical key. Hai cơ chế phục vụ hai phép tính và cần kiểm trên root lồng, case-sensitive volume và APFS clone.
 - Budget hiện tại là đầu vào validation. Peak RSS toàn tiến trình bao gồm cả worker, decode và page cache, ngoài giới hạn 32 MiB cho result/index.
+
+## Post-push hardening evidence
+
+- **F02 — Critical, fixed for reproduced paths.** Directory change stamps are checked during enumeration and while unwinding errors. A bounded descriptor-relative replay checks previously closed directory branches before publication. A failed replay conservatively discards scan observations and byte totals, including on a cancelled or resource-limited pass. Live mount replacement, external filesystems, and atomic namespace containment remain outside verified scope. [Apple secure file operations](https://developer.apple.com/library/archive/documentation/Security/Conceptual/SecureCodingGuide/Articles/RaceConditions.html) · [Validation Results](VALIDATION_RESULTS.md).
+- **F04/F05/F07 — High.** Hard-link accounting includes observed mount identity. Directory replay stores no additional open descriptors, caps observations at 4,096 and an estimated 512 KiB per root, and marks coverage partial on exhaustion. The UI flags a capped result list separately from incomplete metadata coverage.
+- **F06/F09 — High/Medium.** Protection rules are shared between enumeration and review. Artifact hints remain Unknown without ownership/lifecycle evidence. Hashing checks cancellation between chunks; ImageIO checks immediately before and after synchronous thumbnail generation. The latter cannot interrupt an in-flight codec call.

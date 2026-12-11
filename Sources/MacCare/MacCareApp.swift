@@ -179,8 +179,8 @@ struct ScanView: View {
                 Text("No matching files").foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                if model.mode == .overview || model.mode == .large || model.mode == .artifacts {
-                    Text("Showing up to 500 largest matches").font(.caption).foregroundStyle(.secondary)
+                if report.resultLimitReached {
+                    Text("Result list limited to 500 files").font(.caption).foregroundStyle(.secondary)
                 }
                 Table(report.findings, selection: $selected) {
                     TableColumn("File") { finding in

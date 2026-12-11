@@ -13,3 +13,7 @@
 | Benchmarks | In Progress | Benchmark metadata với file nhỏ; [Validation Results](VALIDATION_RESULTS.md) | Cold-cache được kiểm soát, decoder/precision/recall trên corpus đại diện |
 
 Baseline thiết kế khóa Direct Trash, Directory/Package Cleanup và Empty Trash. Finder handoff chỉ mở để người dùng review. Cleanup Engine là owner duy nhất của Trash adapter nếu capability được phê duyệt sau này.
+
+### Post-push hardening
+
+APFS adversarial regressions now cover scope invalidation on early exit and after a previously visited branch closes. Directory observation capacity and image budgets produce explicit coverage issues. Personal-file content reads are excluded by shared protection rules. These changes do not constitute approval of ADR-001–003 or runtime validation on Intel or macOS 13. See [Validation Results](VALIDATION_RESULTS.md).

@@ -67,3 +67,17 @@ Add newest entries first with date, paths, checks and evidence.
 - **Blocked:** Direct Trash, directory/package cleanup and Empty Trash. The product has a Finder handoff for manual review and no file mutation capability.
 - **In Progress:** Full hardware and filesystem matrix, storage spill, cross-volume and mount-alias validation, ownership-backed application/orphan detection, larger labeled image/duplicate datasets and install/runtime release checks.
 - **Preservation:** Test and build workspaces use fresh directories. Test fixtures are retained. Repository inventory was compared with the pre-change snapshot and revealed no missing paths.
+
+### 2026-12-11 — Post-push independent review
+
+- **Critical F02:** Traversal checked the child path only after recursion returned successfully. A cancellation or resource limit could unwind past that check and leave results from an escaped directory. File reads also compared ancestor IDs without tracking directory changes between preflight and return.
+- **High policy:** Personal roots and several database and app-owned paths fell through to Review. Unknown and Protected shared the same preview outcome.
+- **High resource reporting:** Oversized image inputs could pass through unreported, and cancellation lacked explicit checks at the decoder boundary. The fixture work below targets these paths without mutating any user data.
+
+#### Root cause, repair and re-review
+
+- **F02:** On a retained export of `52f329d`, renaming a nested directory outside the selected root and throwing the entry limit returned `.limit` instead of `.scopeChanged`. The fix validates active descriptors during normal and exceptional exits. Re-review found that an earlier branch could be renamed after its descriptors closed, so publication now reopens and checks a bounded ledger of branch paths and stamps.
+- **F05/F07:** Directory depth and evidence limits cause partial coverage. Matching rows above the display cap are identified separately so full metadata byte accounting remains usable. The first wide-tree test assumed the count cap always wins; corrected it to honor the earlier byte cap.
+- **Protection:** Personal folders, sensitive roots and database sidecars use shared policy; known sensitive directories are opaque, personal metadata is Protected, and unproven artifact hints are Unknown. A fresh review checks protection before opening any content.
+- **Resource:** Directory cursors and descriptors close on unwind. Content uses per-chunk autorelease pools, an encoded-image limit and an explicit pixel-budget issue, with cancellation before and after synchronous decode. Full decoder RSS profiling remains pending.
+- **Open:** Live mount/provider/TCC matrix, filesystem behavior beyond the APFS fixtures, and distribution runtime checks. Mutation gates remain locked.

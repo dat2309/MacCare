@@ -3,6 +3,7 @@ import Foundation
 public enum ReviewStatus: String, Sendable {
     case verified = "Snapshot revalidated"
     case protected = "Protected by policy"
+    case unknown = "Insufficient evidence"
     case stale = "Snapshot is stale or unavailable"
 }
 
@@ -15,7 +16,11 @@ public struct ReviewPreview: Sendable {
 /// Read-only review. The preview carries no permission to mutate the filesystem.
 public enum ReviewEngine {
     public static func preview(root: URL, finding: Finding) -> ReviewPreview {
-        guard finding.classification == .review || finding.classification == .safe else {
+        if finding.classification == .unknown {
+            return ReviewPreview(finding: finding, status: .unknown, explanation: finding.reason)
+        }
+        guard (finding.classification == .review || finding.classification == .safe),
+              !Protection.containsProtectedData(finding.entry) else {
             return ReviewPreview(finding: finding, status: .protected, explanation: finding.reason)
         }
         guard root.appendingPathComponent(finding.entry.components.joined(separator: "/")).path ==

@@ -36,13 +36,13 @@ These are documentation placeholders, not historical claims. Inspect CI/logs/pro
 | Architecture | arm64 | Tested | Debug fixtures and Release build |
 | Architecture | x86_64 | Built | Release slice verified; native execution pending |
 | OS | macOS 13+ | Not Tested | Minimum OS test |
-| Tests | Unit/integration | Not Tested | Suite/count/results |
+| Tests | Unit/integration | Tested | See final post-push XCTest results below |
 | Filesystem | Symlink/mount boundaries | Partially Tested | Symlink and root/ancestor substitution tested; live mount behavior pending |
 | Filesystem | Hardlinks/clones/sparse files | Tested | Native APFS fixture checks |
 | Filesystem | Changing/disappearing files | Partially Tested | File and ancestor identity changes; arbitrary live mutation matrix pending |
 | Filesystem | Permission denied/partial scan | Tested | POSIX denial; system TCC still pending |
 | Runtime | Cancellation/resource bounds | Tested | Synthetic metadata scan, see benchmark limitations |
-| Policy | Protected paths/evidence | Not Tested | Positive and negative cases |
+| Policy | Protected paths/evidence | Tested on fixtures | Personal, opaque library/provider/backup paths and database sidecar examples |
 | Cleanup | Preview/revalidation contracts | Tested | Read-only snapshot review and stale replacement rejection |
 | Cleanup | Direct Trash | Blocked | ADR-008 TOCTOU gate |
 | Cleanup | Directory/package | Blocked | ADR-009 full-tree preview gate |
@@ -70,14 +70,14 @@ Runs below apply to the uncommitted MacCare working tree on main.
 | ID | Severity | Finding | Disposition | Verification |
 |---|---|---|---|---|
 | F01 | Critical | TOCTOU/object identity during cleanup | Blocked; direct Trash disabled. | Pending ADR-008/tests |
-| F02 | Critical | Root/symlink/mount boundary | Open; validate before broad traversal. | Pending ADR-001/002/003 |
+| F02 | Critical | Root/symlink/mount boundary | Reproduced traversal race fixed; live mount and external filesystem work open. | APFS fixtures; ADR-001/002/003 remain pending |
 | F03 | High | Directory/package preview may omit descendants | Blocked; cleanup disabled. | Pending ADR-009/tests |
-| F04 | High | Smart Scan totals/hardlink accounting | Open. | Pending tests |
-| F05 | High | Unbounded memory risk | Open. | Pending stress tests |
+| F04 | High | Smart Scan totals/hardlink accounting | Tested on overlapping roots and sibling hard links. | Cross-volume matrix open |
+| F05 | High | Unbounded memory risk | Bounded directory evidence and scoped read buffers. | Wide/deep fixture tests and metadata smoke; decoder peak RSS open |
 | F06 | High | Orphan false positives | Open. | Pending ownership evidence |
-| F07 | High | Scanner partial/error/coverage lifecycle | Open. | Pending lifecycle tests |
+| F07 | High | Scanner partial/error/coverage lifecycle | Tested for exercised caps, inaccessible paths and cancellation. | Full lifecycle matrix open |
 | F08 | Medium | Duplicate/image quality/performance | Open. | Pending labeled benchmarks |
-| F09 | Medium | Cancellation/adapter contracts | Open. | Pending tests |
+| F09 | Medium | Cancellation/adapter contracts | Tested at hashing chunks and image decode boundary. | Native decoder cannot be interrupted mid-call |
 | F10 | Medium | Module ownership/cleanup authority | Open. | Pending architecture verification |
 
 ## Benchmark template
@@ -123,3 +123,14 @@ The first cancellation sample requested cancellation at a progress callback; wor
 - 21:50 local, `bash Scripts/package.sh`, exit 0, log `/private/tmp/maccare-package-logs.ZM2Vl0/package.log`. Final image `/tmp/maccare-package.SylUUT/MacCare.dmg`, 420,630 bytes. SHA-256 `d5e014fb26e21257bf70476dbdee2214ee34e96ea81671405984faf829af4b63`. Both slices verified with lipo. Signature is ad hoc. Image checksum verification succeeded; installation from the mounted image was not exercised.
 - Final Release repeat on the preserved 500,000-file fixture, log `/private/tmp/maccare-release.Ral6Tc/500000.log`. File count 500,000, no errors or skips, wall 36.788 s, CPU 11.867 s, throughput 13,591 entries/s and peak RSS 6,963,200 bytes. Bounded autorelease was added after the first pass showed RSS growth. Re-run cancellation log `/private/tmp/maccare-release.Ral6Tc/cancel.log` records 3,754 entries and 0.229 ms after the cancellation request. These are individual samples in an uncontrolled cache environment.
 - Preservation check: compared the pre-change workspace path inventory against the final inventory using read-only traversal. No baseline paths were missing. Test fixtures, benchmark corpora, intermediate build directories and prior DMGs were retained.
+
+## 2026-12-11 — Post-push independent hardening
+
+Host arm64, macOS 26.2 (25C56), Xcode 26.4.1 (17E202), Swift 6.3.1. The review started on clean main at `52f329d5574efc0ba97c53c77bdd7c2b659579ff`, equal to the local origin/main tracking ref. No remote refresh or Git mutation was performed.
+
+- **Baseline reproduction, exit 1.** Exported HEAD into `/private/tmp/maccare-review-base.zLHNvC/tree` and ran the command below with scratch directories at that export's parent and `--filter ScanTests.testRenamingAtThrowingVisitorDoesNotBypassVerification`. The nested directory left the selected root before a limit unwind. The old code returned `.limit`, whereas the regression requires `.scopeChanged`. The exported tree, fixture and log were retained.
+- **Final test, exit 0.** Set `scratch=/private/tmp/maccare-review-test.ZG6Pwn` and ran `CLANG_MODULE_CACHE_PATH="$scratch/clang" swift test --scratch-path "$scratch/build" --cache-path "$scratch/cache" --config-path "$scratch/config" --security-path "$scratch/security" --disable-sandbox`. The log at `$scratch/test.log` records 26 XCTest cases, zero failures and no compiler warnings. Regressions cover a closed branch escaping before publication, active nested escape, early unwind, personal and opaque data policy, deep and 1,000-sibling traversal, directory evidence exhaustion, byte and encoded-image limits, capped rows, hashing cancellation and cancellation after thumbnail decode. An intermediate suite failed because its test expected the directory count cap to be hit before the byte cap. The final oracle accepts the earlier cap while enforcing a bounded traversal and a partial report.
+- **Final Release builds, both exit 0.** Set `scratch=/private/tmp/maccare-review-release.oVpIGX` and for each `arch` in arm64 and x86_64 ran `CLANG_MODULE_CACHE_PATH="$scratch/clang" swift build --scratch-path "$scratch/$arch" --cache-path "$scratch/cache-$arch" --config-path "$scratch/config-$arch" --security-path "$scratch/security-$arch" --disable-sandbox --configuration release --arch "$arch" --product MacCare`. Logs are `$scratch/arm64.log` and `$scratch/x86_64.log`. Both Mach-O load commands declare minos 13.0, SDK 26.4. Native Intel and macOS 13 execution were not tested.
+- **Release metadata smoke, exit 0.** Built `MacCareBenchmark` with release flags, `--scratch-path "$scratch/arm64-bench"` and corresponding isolated cache/config/security paths. Ran `"$scratch/arm64-bench/arm64-apple-macosx/release/MacCareBenchmark" /private/tmp/maccare-benchmark-fp6b5o_v/fixture`. The preserved 10,000-file fixture produced 260,000 logical bytes, no skip, error or partial coverage, 0.235 s wall, 6,930,432 bytes peak RSS, and zero content reads. Cache state and concurrent host activity were uncontrolled. The old 500,000-file numbers describe the pre-hardening build.
+- **Scope limits.** The final audit is bounded and conservative, not an atomic filesystem snapshot. Live mount detach/remount, external volumes, TCC/File Provider and peak RSS inside native codecs remain unverified. No mutation capability was exercised or enabled.
+- **Preservation.** Read-only inventory comparison found no missing baseline repository paths. Audit validated 71 relative documentation links and anchors. All generated fixtures, logs, archived source and build data were retained.
