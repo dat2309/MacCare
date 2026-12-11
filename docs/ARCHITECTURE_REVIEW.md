@@ -4,7 +4,7 @@
 
 **Approved with Conditions.** Phương án Phase 1 đủ để chuyển sang thiết kế Phase 2 và lập kế hoạch validation. Gate nghiệm thu Phase 2 còn mở. Điều kiện trọng yếu là thống nhất contract root/identity và chấp nhận bằng văn bản rằng đường thực thi Trash mặc định bị khóa cho đến khi có phương án đạt threat model. Kiến trúc giữ các nguyên tắc tốt từ nghiên cứu gồm metadata-first, scheduler giới hạn, review rõ ràng, Trash tập trung và số liệu dung lượng tách biệt.
 
-Đã đọc toàn bộ [Reference Analysis](REFERENCE_ANALYSIS.md), [Scanner Benchmark](SCANNER_BENCHMARK.md) và [Project Status](../../PROJECT_STATUS.md). Hai báo cáo Phase 1 nằm trong MacCare/docs. Các link source cũ trong báo cáo Phase 1 cần thêm một cấp cha sau khi tài liệu được chuyển vị trí. Cây tham chiếu ở ../../References/MClean. Phân tích CleanMyMac X dựa trên tài liệu công khai. MacCare giữ thiết kế độc lập, không lấy code, luật, asset, dependency hay thương hiệu tham chiếu.
+Đã đọc toàn bộ [Reference Analysis](REFERENCE_ANALYSIS.md), [Scanner Benchmark](SCANNER_BENCHMARK.md) và [Project Status](PROJECT_STATUS.md). Cây tham chiếu cục bộ là [MClean](../../References/MClean), nằm cạnh repository MacCare và cần có trong workspace để mở các liên kết nguồn. Phân tích CleanMyMac X dựa trên tài liệu công khai. MacCare giữ thiết kế độc lập, không lấy code, luật, asset, dependency hay thương hiệu tham chiếu.
 
 ## Findings
 
@@ -20,9 +20,9 @@
 | F08 | Medium | Perf/Test | DuplicateFinder hash đầy đủ các nhóm va kích thước. SimilarPhotoFinder dùng thumbnail 256, giới hạn 500 ảnh và so quanh seed. Cần đo I/O, recall và chi phí decode nội bộ. | 011, 012 |
 | F09 | Medium | Perf/Test | PerformanceInspector dùng detached task và đọc plist qua URL. ProtectionAudit có timeout và Unknown. Cần contract hủy, giới hạn input và fixture cho từng adapter. | 004, 013, 015 |
 | F10 | Medium | Module | Phase 1 đặt Policy và Cleanup chung một hàng; chưa chỉ rõ ai có quyền ghi kết quả và ai sở hữu lệnh Trash. Nếu UI hoặc scanner xây candidate đã cấp quyền sẽ xuất hiện đường tắt. | 007, 010, 013 |
-| F11 | Low | Module | Link source của tài liệu Phase 1 dùng đường tương đối trước khi di chuyển. Review dùng đường dẫn đúng để truy vết. | — |
+| F11 | Low | Module | Link source của tài liệu Phase 1 dùng đường tương đối trước khi di chuyển. Đã cập nhật theo bố cục workspace và xác minh đích cục bộ. | — |
 
-Nguồn kiểm tra quan trọng. [ScanEngine](../../References/MClean/MClean/Services/ScanEngine.swift:937) · [CleaningEngine](../../References/MClean/MClean/Services/CleaningEngine.swift:203) · [AppState](../../References/MClean/MClean/ViewModels/AppState.swift:954) · [AppPathFinder](../../References/MClean/MClean/Logic/Scanning/AppPathFinder.swift:243) · [DuplicateFinder](../../References/MClean/MClean/Services/DuplicateFinder.swift:272) · [SimilarPhotoFinder](../../References/MClean/MClean/Services/SimilarPhotoFinder.swift:382) · [SpaceLensEngine](../../References/MClean/MClean/Services/SpaceLensEngine.swift:147) · [PerformanceInspector](../../References/MClean/MClean/Services/PerformanceInspector.swift:250) · [ProtectionAudit](../../References/MClean/MClean/Services/ProtectionAudit.swift:323) · [AppUninstaller](../../References/MClean/MClean/Services/AppUninstaller.swift:165).
+Nguồn kiểm tra quan trọng. [ScanEngine](../../References/MClean/MClean/Services/ScanEngine.swift) · [CleaningEngine](../../References/MClean/MClean/Services/CleaningEngine.swift) · [AppState](../../References/MClean/MClean/ViewModels/AppState.swift) · [AppPathFinder](../../References/MClean/MClean/Logic/Scanning/AppPathFinder.swift) · [DuplicateFinder](../../References/MClean/MClean/Services/DuplicateFinder.swift) · [SimilarPhotoFinder](../../References/MClean/MClean/Services/SimilarPhotoFinder.swift) · [SpaceLensEngine](../../References/MClean/MClean/Services/SpaceLensEngine.swift) · [PerformanceInspector](../../References/MClean/MClean/Services/PerformanceInspector.swift) · [ProtectionAudit](../../References/MClean/MClean/Services/ProtectionAudit.swift) · [AppUninstaller](../../References/MClean/MClean/Services/AppUninstaller.swift).
 
 ## Dependency graph và ownership
 
@@ -71,3 +71,27 @@ Graph đề xuất không có vòng dependency. Tránh đặt traversal hoặc o
 ## Quyết định mở
 
 **2 Critical, 5 High, 3 Medium, 1 Low.** Ưu tiên validation root/mount, pre/post-read identity, ngân sách bộ nhớ và ImageIO. **Blocked** đối với direct Trash theo threat model hiện tại, cleanup cả cây và Empty Trash do MacCare thực thi. **UNKNOWN** gồm độ phủ File Provider/TCC, inventory startup/security theo OS và phạm vi Maintenance. Xem [ADR](ARCHITECTURE_DECISIONS.md) và [gate Phase 2](PHASE_2_ACCEPTANCE_CRITERIA.md).
+
+
+## Disposition sau consolidation
+
+| Finding | Disposition hiện tại | Bằng chứng còn thiếu |
+|---|---|---|
+| F01 | Đã có phương án giảm thiểu ở mức thiết kế. Direct Trash Blocked, Finder chỉ mở mục để review. Finding còn mở cho mọi claim về direct mutation. | Reviewer ký baseline khóa, hoặc contract commit ràng buộc object đạt threat model và evidence riêng. Fixture qua một số tình huống chưa chứng minh atomicity. |
+| F02 | Needs Validation. Duyệt theo lease, ancestry và mount, loại content evidence khi binding không chứng minh được. | Trace identity/mount, FD và coverage của A/B trên filesystem được hỗ trợ, sign-off ADR-001–003. |
+| F03 | Contained by block. Directory/package chỉ inventory theo read policy. | Muốn mở cần chứng minh full-tree coverage và binding lúc commit, sau khi giải quyết F01. |
+| F04 | Proposed. Tổng từ canonical leaves và unique physical identities trong coverage đã xác minh; giữ provenance. | Fixture overlap/hard link/clone và đối chiếu manifest. |
+| F05 | Proposed. Bounded batches, pagination, spill và quota. | Trace RSS, queue, generation, quá quota và SQLite lỗi. |
+| F06 | Proposed. Chứng cứ dương và coverage inventory trước Review. | Fixture owner không chắc, shared/helper và ổ offline; kiểm kết quả Unknown/Protected. |
+| F07 | Proposed. Terminal duy nhất, commit nguyên tử, issue và coverage độc lập. | Barrier trace cancel/disconnect/terminal race và permission loss. |
+| F11 | Đã sửa link cục bộ trong giới hạn workspace. | Liên kết MClean phụ thuộc bản source nằm cạnh repository. |
+
+### Đối chiếu contract
+
+Các điểm dưới đây là đề xuất làm rõ, chờ duyệt ADR tương ứng.
+
+- Phase 1 mô tả luồng Trash tương lai. Gate hiện tại dùng baseline trong Security và Cleanup Policy, chỉ handoff Finder và giữ ADR-008/009/016 Blocked.
+- Filesystem mô tả mất coverage, còn Policy đánh giá từng item. Unknown áp dụng khi thiếu chứng cứ của item. Partial mô tả phạm vi quét đã mất và có thể đi cùng terminal cancelled.
+- Scan Engine giữ terminal và generation; Storage quy định tuổi đời kết quả. Giữ terminal trong phiên sống, phục hồi lịch sử đã persist khi có. Phiên chỉ giữ trong RAM có thể mất sau restart.
+- Scan Engine chọn canonical row để hiển thị; accounting phân giải theo physical key. Hai cơ chế phục vụ hai phép tính và cần kiểm trên root lồng, case-sensitive volume và APFS clone.
+- Budget hiện tại là đầu vào validation. Peak RSS toàn tiến trình bao gồm cả worker, decode và page cache, ngoài giới hạn 32 MiB cho result/index.

@@ -47,3 +47,7 @@ FS là Filesystem Engine, PI là Platform Integration, PE là Policy Engine. Cá
 | Performance | Sampling intent → CPU/memory/disk/battery/process | Counters, timestamps, sample delta; không đọc dữ liệu file cá nhân | Read-only, privacy và polling budget | PI; PID reuse, warmup, sleep, stop |
 | Security | Read-only check → enabled/disabled/unknown + provenance | API/status output bounded; không đọc secret | Read-only; UNKNOWN khi permission/parser/OS thiếu | PI; fixture trạng thái, timeout và quyền |
 | Maintenance | Chờ phạm vi → diagnostic contract nếu được chốt | UNKNOWN; ưu tiên metadata và OS status | Read-only mặc định; mutation Blocked | PI; fixture theo phạm vi đã duyệt |
+
+## Làm rõ contract · chờ ADR-013/015
+
+Subscriber disconnect không tự hủy session. Cancel có nghĩa ngừng cấp batch mới, cho phép batch đã vào commit nguyên tử kết thúc hoặc rollback, rồi drain và publish terminal state một lần. Commit chỉ công bố generation sau khi toàn batch visible. Terminal state truy vấn được trong vòng đời của phiên; chỉ phần đã persist mới có thể dùng làm lịch sử sau restart. Khi root binding mất, giữ kết quả lịch sử nhưng đánh dấu evidence của root invalid cho selection, không lặng lẽ tái dùng sau remount. Unknown là trạng thái chứng cứ của item, coverage Partial thuộc scope quét. [Validation C/D](PHASE_2_VALIDATION_PLAN.md).

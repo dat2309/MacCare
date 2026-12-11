@@ -21,3 +21,9 @@ Path identity là RootID + components và tên hiển thị tại lúc quét. Ph
 ## Coverage
 
 FilesystemIssue có phase, reason, native code, root, scope leaf/subtree, count và mẫu path giới hạn. Phân biệt policy skip dự kiến với mất coverage do denied, vanished, metadata bất nhất, volume detached, quota hoặc OS error. Child lỗi cho phép đi tiếp, root không mở được kết thúc failed nếu không có kết quả usable. Coverage partial giữ subtotal và snapshot đã commit, cùng lý do. Không insert một file bị thay đổi giữa các bước như kết quả đã xác minh.
+
+## Làm rõ contract · chờ ADR-001–003
+
+Lease là quyền đọc theo phiên gắn với root anchor, root descriptor, binding của các ancestor, mount identity do backend xác định và mount epoch của lần bind. Device/inode hỗ trợ nhận diện trong epoch. Mount identity dùng để kiểm tra ranh giới volume; epoch là generation nội bộ của lần bind, mất hiệu lực khi detach, remount, root replacement hoặc không xác minh được continuity. Hai root chỉ dùng chung physical key khi backend chứng minh chung mount instance trong phiên. Cấp lease mới qua request mới; không tự chuyển sang object trùng tên.
+
+Kiểm binding trước/sau content read và trước khi publish evidence. Mỗi component được kiểm qua descriptor, kể cả ancestry của root; prefix hoặc kiểm leaf riêng không đủ. Handle đã mở có thể sống sau rename hoặc unlink, vì vậy dữ liệu đọc được vẫn bị loại khỏi evidence khi path ancestry hoặc mount binding không còn chứng minh được. Ngừng cấp việc cho nhánh/root tương ứng khi binding mất, giữ batch đã commit dưới trạng thái lịch sử, đánh dấu coverage thiếu và vô hiệu evidence liên quan cho selection. Nếu metadata quan sát được nhưng identity chưa đáng tin thì item Unknown; subtree bị mất tạo Partial hoặc Failed theo contract phiên. [Validation A/B](PHASE_2_VALIDATION_PLAN.md).

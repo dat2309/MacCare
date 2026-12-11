@@ -2,6 +2,29 @@
 
 Các trạng thái dưới đây phản ánh kết luận review và cổng kiểm chứng. Quyết định Proposed chưa được sign-off.
 
+## Bảng trạng thái
+
+Điều kiện chuyển trạng thái gồm phê duyệt quyết định và evidence theo mức rủi ro. Test production là cổng riêng nếu hàng đó ghi rõ. Xem [Validation Plan](PHASE_2_VALIDATION_PLAN.md).
+
+| ADR | Chủ đề | Trạng thái | Điều kiện để chuyển trạng thái |
+|---|---|---|---|
+| [ADR-001](#decision-id-adr-001) | Filesystem identity | Needs Validation | Thực nghiệm A1–A3 và người review duyệt scope identity theo filesystem. |
+| [ADR-002](#decision-id-adr-002) | Verified file access | Needs Validation | Thực nghiệm A4–A5, chứng minh discard evidence stale và duyệt contract đọc. |
+| [ADR-003](#decision-id-adr-003) | Symlink và volume boundary | Needs Validation | Thực nghiệm nhóm B, chốt ranh giới per mount và fail-closed. |
+| [ADR-004](#decision-id-adr-004) | Scan concurrency | Proposed | Duyệt worker/cancel contract; D1–D2 trước gate production. |
+| [ADR-005](#decision-id-adr-005) | Result deduplication | Proposed | Duyệt canonical/physical keys; D3 đối chiếu manifest. |
+| [ADR-006](#decision-id-adr-006) | Memory và storage | Proposed | Duyệt spill/quota/generation; D1–D3 kiểm RSS, lỗi và cursor. |
+| [ADR-007](#decision-id-adr-007) | Cleanup transaction | Proposed | Duyệt preview/receipt và test nhóm F trước mọi execution. |
+| [ADR-008](#decision-id-adr-008) | Trash API và TOCTOU | Blocked | Có contract đạt threat model, evidence commit theo object và sign-off riêng. |
+| [ADR-009](#decision-id-adr-009) | Directory/package cleanup | Blocked | Giải quyết ADR-008, xác minh toàn cây và ràng buộc tại commit. |
+| [ADR-010](#decision-id-adr-010) | Classification policy | Proposed | Duyệt policy precedence/evidence; C5 xác minh Unknown/Protected. |
+| [ADR-011](#decision-id-adr-011) | Duplicate Finder | Proposed | Duyệt pipeline/data fork; E1–E2 trước scanner production. |
+| [ADR-012](#decision-id-adr-012) | Similar Image Finder | Needs Validation | Thực nghiệm E3–E4 và duyệt allowlist, memory/accuracy envelope. |
+| [ADR-013](#decision-id-adr-013) | Scanner lifecycle | Proposed | Duyệt terminal/commit contract; C1–C3 chứng minh invariant. |
+| [ADR-014](#decision-id-adr-014) | Smart Scan aggregation | Proposed | Duyệt merge/attribution; D3 chứng minh không cộng trùng. |
+| [ADR-015](#decision-id-adr-015) | Errors và partial | Proposed | Duyệt taxonomy/coverage; C4–C5 và D2 chứng minh partial. |
+| [ADR-016](#decision-id-adr-016) | Empty Trash | Blocked | Xác minh API, phạm vi vĩnh viễn và confirmation riêng; sign-off riêng. |
+
 ### Decision ID: ADR-001
 
 - **Topic:** Filesystem identity.

@@ -18,3 +18,7 @@ ScanResult chứa classification, reason, evidence có provenance và version, S
 Potentially reclaimable và selected là estimate theo unique candidate có coverage. Successfully moved ghi số mục và bytes theo snapshot, không đồng nghĩa block đã được trả. Actually reclaimed mặc định Unknown; chênh free space nếu đo được là toàn volume và có thể chịu tác động từ clone, snapshot hoặc tiến trình khác.
 
 **Empty Trash** nằm ngoài Smart Select, Scan Engine và transaction move-to-Trash. Baseline cho mở Trash để người dùng tự thao tác trong Finder. Thực thi tự động là **Blocked** cho tới khi xác minh API công khai, phạm vi và xác nhận vĩnh viễn riêng. Không dùng permanent deletion khi Trash thất bại.
+
+## Baseline Phase 2
+
+Direct Trash, directory/package mutation và Empty Trash do MacCare thực thi tiếp tục Blocked. Preview hoặc Safe chỉ mô tả eligibility; token thiết kế chưa cấp đường gọi adapter trong baseline. Finder handoff chỉ mở mục để review, không phát mutation, không ghi moved. Luồng execute ở trên là contract dự kiến nếu có sign-off mở capability. Khi mất root binding hoặc generation thay đổi làm snapshot stale, từ chối token cũ và yêu cầu preview mới từ evidence hợp lệ. [Security Model](SECURITY_MODEL.md) · [Phase 2 Gate](PHASE_2_ACCEPTANCE_CRITERIA.md).

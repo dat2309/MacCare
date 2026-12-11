@@ -18,3 +18,7 @@ Giới hạn đề xuất 32 MiB source, 40 MP, chỉ single still, thumbnail 25
 ## Đo
 
 Đo wall/CPU time, peak RSS và slope, throughput, metadata ops, app content bytes, physical I/O riêng và cancellation latency. Ghi cold/warm cache, fixture và budget. Kiểm tra Release cùng format, cấu hình và CPU; đo từng thành phần gói. Dùng framework OS tương thích 13+ và profile sạch, chỉ đóng gói tài nguyên cần chạy.
+
+## Ranh giới ngân sách
+
+Giới hạn 32 MiB áp dụng cho result/index. Báo riêng RSS toàn tiến trình, bao gồm read buffers, decoder, SQLite và page cache. Queue tạo backpressure khi đầy. Nếu batch đã ở trong transaction lúc cancel, hoặc commit toàn batch hoặc rollback toàn batch; generation chỉ đổi khi commit visible. Keyset page gắn generation, stale cursor refresh từ committed view. [Validation D](PHASE_2_VALIDATION_PLAN.md).
